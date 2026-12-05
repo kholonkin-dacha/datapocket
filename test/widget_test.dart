@@ -4,9 +4,12 @@
 // and to shared_preferences; their channels are stubbed here so the widget
 // can be built without a real device.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:datapocket/main.dart';
@@ -19,6 +22,12 @@ void _mockPlugins([
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
   SharedPreferences.setMockInitialValues(initialPrefs);
+
+  // receive_sharing_intent: no incoming share during tests.
+  ReceiveSharingIntent.setMockValues(
+    initialMedia: <SharedMediaFile>[],
+    mediaStream: const Stream<List<SharedMediaFile>>.empty(),
+  );
 
   // network_info_plus: report a fixed Wi-Fi IP.
   messenger.setMockMethodCallHandler(
@@ -93,8 +102,9 @@ void main() {
     await tester.pumpWidget(const MyApp());
     await tester.pumpAndSettle();
 
-    // The linked share exposes sync + open actions; the plain folder does not.
+    // The linked share exposes sync + open actions; the plain folder exposes
+    // only an open action.
     expect(find.byIcon(Icons.sync), findsOneWidget);
-    expect(find.byIcon(Icons.folder_open), findsOneWidget);
+    expect(find.byIcon(Icons.folder_open), findsNWidgets(2));
   });
 }

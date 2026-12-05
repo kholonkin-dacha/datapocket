@@ -3,26 +3,30 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:open_filex/open_filex.dart';
 
-import '../services/sync_service.dart';
+import '../services/local_folders_service.dart';
 
-/// Browses the local mirror of a synced network share.
+/// Browses a local folder: either a synced network share or an app-local
+/// folder.
 ///
-/// The folder is the app-private copy created by [SyncService]; files are
-/// opened with the system's default viewer via `open_filex`.
+/// The root directory is provided lazily by [loadRoot] (so it can be created on
+/// demand); files are opened with the system's default viewer via
+/// `open_filex`.
 class FolderBrowserPage extends StatefulWidget {
-  final String host;
-  final String share;
+  final String title;
+  final Future<Directory> Function() loadRoot;
 
-  const FolderBrowserPage({super.key, required this.host, required this.share});
+  const FolderBrowserPage({
+    super.key,
+    required this.title,
+    required this.loadRoot,
+  });
 
   @override
   State<FolderBrowserPage> createState() => _FolderBrowserPageState();
 }
 
 class _FolderBrowserPageState extends State<FolderBrowserPage> {
-  final SyncService _sync = SyncService();
-
-  /// Current sub-path relative to the share root (`''` for the root).
+  /// Current sub-path relative to the root (`''` for the root).
   String _relative = '';
   List<FileSystemEntity> _entries = [];
   bool _loading = true;
@@ -38,7 +42,7 @@ class _FolderBrowserPageState extends State<FolderBrowserPage> {
       _loading = true;
     });
 
-    final root = await _sync.localRoot(widget.host, widget.share);
+    final root = await widget.loadRoot();
     final dir = relative.isEmpty ? root : Directory('${root.path}/$relative');
 
     List<FileSystemEntity> entries;
@@ -51,9 +55,9 @@ class _FolderBrowserPageState extends State<FolderBrowserPage> {
       final aDir = a is Directory;
       final bDir = b is Directory;
       if (aDir != bDir) return aDir ? -1 : 1;
-      return _baseName(a.path).toLowerCase().compareTo(
-            _baseName(b.path).toLowerCase(),
-          );
+      return _baseName(a.path)
+          .toLowerCase()
+          .compareTo(_baseName(b.path).toLowerCase());
     });
 
     if (!mounted) return;
@@ -88,12 +92,97 @@ class _FolderBrowserPageState extends State<FolderBrowserPage> {
     }
   }
 
+  Future<void> _rename(File file) async {
+    final currentName = _baseName(file.path);
+    final controller = TextEditingController(text: currentName);
+    final raw = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Переименовать'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(
+            border: OutlineInputBorder(),
+            labelText: 'Новое имя',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Отмена'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, controller.text),
+            child: const Text('Переименовать'),
+          ),
+        ],
+      ),
+    );
+
+    final trimmed = (raw ?? '').trim();
+    if (trimmed.isEmpty) return;
+    final newName = LocalFoldersService.sanitizeFolderName(trimmed);
+    if (newName == currentName) return;
+
+    final target = File('${file.parent.path}/$newName');
+    if (await target.exists()) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Файл с таким именем уже есть')),
+      );
+      return;
+    }
+
+    try {
+      await file.rename(target.path);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Не удалось переименовать: $e')),
+      );
+      return;
+    }
+    if (!mounted) return;
+    await _load(_relative);
+  }
+
+  Future<void> _deleteFile(File file) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Удалить файл?'),
+        content: Text(_baseName(file.path)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Отмена'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            child: const Text('Удалить'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    try {
+      await file.delete();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Не удалось удалить: $e')),
+      );
+      return;
+    }
+    if (!mounted) return;
+    await _load(_relative);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final title = '\\\\${widget.host}\\${widget.share}';
-    final crumb =
-        _relative.isEmpty ? widget.share : '${widget.share}/$_relative';
-
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: false,
@@ -105,17 +194,16 @@ class _FolderBrowserPageState extends State<FolderBrowserPage> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title, style: const TextStyle(fontSize: 14)),
-            Text(crumb, style: const TextStyle(fontSize: 11)),
+            Text(widget.title, style: const TextStyle(fontSize: 15)),
+            if (_relative.isNotEmpty)
+              Text(_relative, style: const TextStyle(fontSize: 11)),
           ],
         ),
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _entries.isEmpty
-              ? const Center(
-                  child: Text('Папка пуста. Сначала синхронизируйте.'),
-                )
+              ? const Center(child: Text('Папка пуста.'))
               : ListView.separated(
                   itemCount: _entries.length,
                   separatorBuilder: (_, _) => const Divider(height: 1),
@@ -145,6 +233,22 @@ class _FolderBrowserPageState extends State<FolderBrowserPage> {
                         title: Text(name),
                         subtitle: Text(_formatSize(size)),
                         onTap: () => _open(entity),
+                        trailing: PopupMenuButton<String>(
+                          onSelected: (value) {
+                            if (value == 'rename') _rename(entity);
+                            if (value == 'delete') _deleteFile(entity);
+                          },
+                          itemBuilder: (context) => const [
+                            PopupMenuItem(
+                              value: 'rename',
+                              child: Text('Переименовать'),
+                            ),
+                            PopupMenuItem(
+                              value: 'delete',
+                              child: Text('Удалить'),
+                            ),
+                          ],
+                        ),
                       );
                     }
 
@@ -163,5 +267,5 @@ class _FolderBrowserPageState extends State<FolderBrowserPage> {
     final gb = mb / 1024;
     return '${gb.toStringAsFixed(2)} ГБ';
   }
-}
 
+}

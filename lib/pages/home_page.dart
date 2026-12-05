@@ -1,11 +1,16 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:network_info_plus/network_info_plus.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../models/network_device.dart';
+import '../services/local_folders_service.dart';
 import '../services/network_scanner.dart';
 import '../services/permissions_service.dart';
 import '../services/settings_repository.dart';
+import '../services/share_intent_service.dart';
 import '../services/sync_service.dart';
 import '../utils/network_path.dart';
 import 'folder_browser_page.dart';
@@ -22,6 +27,9 @@ class _HomePageState extends State<HomePage> {
   final NetworkScanner _scanner = NetworkScanner();
   final PermissionsService _permissions = PermissionsService();
   final SyncService _syncService = SyncService();
+  final LocalFoldersService _localFolders = LocalFoldersService();
+  final ShareIntentService _shareIntent = ShareIntentService();
+  StreamSubscription<List<IncomingFile>>? _shareSub;
 
   /// Per-folder sync status, keyed by the folder entry string.
   final Map<String, String> _syncStatus = {};
@@ -53,10 +61,17 @@ class _HomePageState extends State<HomePage> {
     _loadFolders();
     _loadSmbUser();
     _refreshIp();
+
+    _shareSub = _shareIntent.stream.listen(
+      _onIncomingFiles,
+      onError: (_) {},
+    );
+    _handleInitialShare();
   }
 
   @override
   void dispose() {
+    _shareSub?.cancel();
     WakelockPlus.disable();
     _folderController.dispose();
     _smbUserController.dispose();
@@ -234,9 +249,34 @@ class _HomePageState extends State<HomePage> {
 
   // ── Folder operations ────────────────────────────────────
 
-  void _addFolder() {
-    final name = _folderController.text.trim();
-    if (name.isEmpty) return;
+  Future<void> _addFolder() async {
+    final raw = _folderController.text.trim();
+    if (raw.isEmpty) return;
+
+    final name = LocalFoldersService.sanitizeFolderName(raw);
+
+    // Reject duplicates of an existing local folder (case-insensitive).
+    final exists = _folders.any(
+      (f) => isNetworkPath(f) == false && f.toLowerCase() == name.toLowerCase(),
+    );
+    if (exists) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Папка "$name" уже есть')),
+      );
+      return;
+    }
+
+    try {
+      await _localFolders.ensureFolder(name);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Не удалось создать папку: $e')),
+      );
+      return;
+    }
+
+    if (!mounted) return;
     setState(() {
       _folders.add(name);
     });
@@ -382,14 +422,165 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _openFolder(String entry) {
-    final parsed = parseNetworkPath(entry);
-    if (parsed == null) return;
-    final (host, share) = parsed;
+    if (isNetworkPath(entry)) {
+      final parsed = parseNetworkPath(entry);
+      if (parsed == null) return;
+      final (host, share) = parsed;
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => FolderBrowserPage(
+            title: '\\\\$host\\$share',
+            loadRoot: () => _syncService.localRoot(host, share),
+          ),
+        ),
+      );
+      return;
+    }
+
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => FolderBrowserPage(host: host, share: share),
+        builder: (_) => FolderBrowserPage(
+          title: entry,
+          loadRoot: () => _localFolders.ensureFolder(entry),
+        ),
       ),
     );
+  }
+
+  // ── Incoming files from other apps (Share) ───────────────
+
+  Future<void> _handleInitialShare() async {
+    try {
+      final files = await _shareIntent.getInitial();
+      if (files.isEmpty) return;
+      await _onIncomingFiles(files);
+    } catch (_) {
+      // No share, or the plugin is unavailable (e.g. in tests).
+      return;
+    }
+  }
+
+  Future<void> _onIncomingFiles(List<IncomingFile> files) async {
+    if (files.isEmpty || !mounted) return;
+
+    final target = await _pickLocalFolder();
+    if (target == null) {
+      await _shareIntent.reset();
+      return;
+    }
+
+    final dir = await _localFolders.ensureFolder(target);
+    var saved = 0;
+    for (final file in files) {
+      try {
+        final source = File(file.path);
+        if (!await source.exists()) continue;
+        final suggested =
+            LocalFoldersService.suggestName(file.name, file.mimeType);
+        final name = LocalFoldersService.uniqueFileName(dir, suggested);
+        await source.copy('${dir.path}/$name');
+        saved++;
+      } catch (_) {
+        // Skip a file we cannot copy.
+        continue;
+      }
+    }
+
+    await _shareIntent.reset();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Сохранено файлов: $saved в «$target»')),
+    );
+  }
+
+  /// Asks the user to choose (or create) a local folder. Returns its name.
+  Future<String?> _pickLocalFolder() {
+    final locals = _folders.where((f) => !isNetworkPath(f)).toList();
+
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Куда сохранить файл?'),
+        children: [
+          for (final name in locals)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, name),
+              child: Row(
+                children: [
+                  const Icon(Icons.folder),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(name)),
+                ],
+              ),
+            ),
+          const Divider(height: 1),
+          SimpleDialogOption(
+            onPressed: () async {
+              final created = await _promptNewFolder(ctx);
+              if (created != null && ctx.mounted) {
+                Navigator.pop(ctx, created);
+              }
+            },
+            child: const Row(
+              children: [
+                Icon(Icons.create_new_folder),
+                SizedBox(width: 8),
+                Text('Создать новую'),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<String?> _promptNewFolder(BuildContext parentCtx) async {
+    final controller = TextEditingController();
+    final raw = await showDialog<String>(
+      context: parentCtx,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Новая папка'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(
+            border: OutlineInputBorder(),
+            labelText: 'Имя папки',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Отмена'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, controller.text),
+            child: const Text('Создать'),
+          ),
+        ],
+      ),
+    );
+
+    final trimmed = (raw ?? '').trim();
+    if (trimmed.isEmpty) return null;
+    final name = LocalFoldersService.sanitizeFolderName(trimmed);
+
+    try {
+      await _localFolders.ensureFolder(name);
+    } catch (_) {
+      return null;
+    }
+
+    if (!_folders.any(
+      (f) => !isNetworkPath(f) && f.toLowerCase() == name.toLowerCase(),
+    )) {
+      if (!mounted) return name;
+      setState(() {
+        _folders.add(name);
+      });
+      _saveFolders();
+    }
+    return name;
   }
 
   @override
@@ -534,7 +725,11 @@ class _HomePageState extends State<HomePage> {
                                   ),
                                 ],
                               )
-                            : null,
+                            : IconButton(
+                                icon: const Icon(Icons.folder_open),
+                                tooltip: 'Открыть',
+                                onPressed: () => _openFolder(entry),
+                              ),
                         selected: isSelected,
                         selectedTileColor:
                             Colors.deepPurple.withValues(alpha: 0.1),
