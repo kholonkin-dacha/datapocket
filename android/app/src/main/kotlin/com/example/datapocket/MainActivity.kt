@@ -9,6 +9,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
 
 /**
  * Keeps the phone quiet while it is connected to a Bluetooth audio device and
@@ -42,6 +44,44 @@ class MainActivity : FlutterActivity() {
         // A previous run may have ended without restoring (e.g. process killed).
         restore()
         registerAudioDeviceCallbackListener()
+    }
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        // Media-volume control for the backing-track player. Only STREAM_MUSIC
+        // is touched here; the quiet mode owns the ring/notification/alarm
+        // streams.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, VOLUME_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getMusicVolume" -> result.success(getMusicVolumePercent())
+                    "setMusicVolumePercent" -> {
+                        val percent = call.argument<Int>("percent")
+                        if (percent == null) {
+                            result.error("bad_args", "percent is required", null)
+                        } else {
+                            setMusicVolumePercent(percent)
+                            result.success(null)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    private fun getMusicVolumePercent(): Int {
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        if (max <= 0) return 0
+        val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        return Math.round(current * 100f / max)
+    }
+
+    private fun setMusicVolumePercent(percent: Int) {
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        if (max <= 0) return
+        val clamped = percent.coerceIn(0, 100)
+        val index = Math.round(max * clamped / 100f).coerceIn(0, max)
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, index, 0)
     }
 
     override fun onResume() {
@@ -199,6 +239,7 @@ class MainActivity : FlutterActivity() {
         private const val KEY_RING = "ring"
         private const val KEY_NOTIF = "notif"
         private const val KEY_ALARM = "alarm"
+        private const val VOLUME_CHANNEL = "datapocket/volume"
     }
 
 

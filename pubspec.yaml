@@ -50,6 +50,8 @@ dependencies:
   path_provider: ^2.1.6
   open_filex: ^5.0.0
   receive_sharing_intent: 1.8.1
+  just_audio: ^0.10.6
+  audio_session: ^0.2.4
 
 dev_dependencies:
   flutter_test:
@@ -62,8 +64,18 @@ dev_dependencies:
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
 
+  # Generates Android launcher icons (legacy + adaptive) from one source image.
+  flutter_launcher_icons: ^0.14.4
+
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
+
+# Launcher icon generation (run: dart run flutter_launcher_icons).
+flutter_launcher_icons:
+  image_path: "assets/icon/icon.png"
+  android: "ic_launcher"
+  ios: false
+  min_sdk_android: 21
 
 # The following section is specific to Flutter packages.
 flutter:

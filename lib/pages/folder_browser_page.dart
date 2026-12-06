@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:open_filex/open_filex.dart';
 
 import '../services/local_folders_service.dart';
+import '../utils/audio_files.dart';
+import 'audio_player_page.dart';
 
 /// Browses a local folder: either a synced network share or an app-local
 /// folder.
@@ -92,6 +94,23 @@ class _FolderBrowserPageState extends State<FolderBrowserPage> {
     }
   }
 
+  /// Opens the in-app player with every audio file in the current directory.
+  void _openPlayer(File file) {
+    final tracks = audioTracksIn(
+      _entries.whereType<File>().map((f) => f.path),
+    );
+    if (tracks.isEmpty) return;
+    final index = tracks.indexWhere((t) => t.path == file.path);
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => AudioPlayerPage(
+          tracks: tracks,
+          initialIndex: index < 0 ? 0 : index,
+        ),
+      ),
+    );
+  }
+
   Future<void> _rename(File file) async {
     final currentName = _baseName(file.path);
     final controller = TextEditingController(text: currentName);
@@ -160,7 +179,10 @@ class _FolderBrowserPageState extends State<FolderBrowserPage> {
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
             child: const Text('Удалить'),
           ),
         ],
@@ -228,11 +250,15 @@ class _FolderBrowserPageState extends State<FolderBrowserPage> {
                       } catch (_) {
                         size = 0;
                       }
+                      final isAudio = isAudioFile(entity.path);
                       return ListTile(
-                        leading: const Icon(Icons.insert_drive_file),
+                        leading: Icon(
+                          isAudio ? Icons.music_note : Icons.insert_drive_file,
+                        ),
                         title: Text(name),
                         subtitle: Text(_formatSize(size)),
-                        onTap: () => _open(entity),
+                        onTap: () =>
+                            isAudio ? _openPlayer(entity) : _open(entity),
                         trailing: PopupMenuButton<String>(
                           onSelected: (value) {
                             if (value == 'rename') _rename(entity);

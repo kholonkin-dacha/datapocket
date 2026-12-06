@@ -312,7 +312,7 @@ class _HomePageState extends State<HomePage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Уже добавлено: $networkPath'),
-          backgroundColor: Colors.orange,
+          backgroundColor: Theme.of(context).colorScheme.tertiary,
         ),
       );
       return;
@@ -329,7 +329,7 @@ class _HomePageState extends State<HomePage> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Связано: "$shareName" → $networkPath'),
-            backgroundColor: Colors.green,
+            backgroundColor: Theme.of(context).colorScheme.primary,
           ),
         );
         return;
@@ -360,7 +360,7 @@ class _HomePageState extends State<HomePage> {
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
                   content: Text('Добавлено: $networkPath'),
-                  backgroundColor: Colors.green,
+                  backgroundColor: Theme.of(context).colorScheme.primary,
                 ),
               );
             },
@@ -588,7 +588,6 @@ class _HomePageState extends State<HomePage> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('DataPocket'),
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
       ),
       body: SingleChildScrollView(
         child: Padding(
@@ -655,7 +654,8 @@ class _HomePageState extends State<HomePage> {
                     : const Icon(Icons.wifi_find),
                 label: Text(_isScanning ? 'Сканирование...' : 'Найти в сети'),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.orange,
+                  backgroundColor: Theme.of(context).colorScheme.primary,
+                  foregroundColor: Theme.of(context).colorScheme.onPrimary,
                 ),
               ),
               if (_scanStatus.isNotEmpty)
@@ -663,7 +663,10 @@ class _HomePageState extends State<HomePage> {
                   padding: const EdgeInsets.symmetric(vertical: 5),
                   child: Text(
                     _scanStatus,
-                    style: const TextStyle(fontSize: 12, color: Colors.grey),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
               const SizedBox(height: 10),
@@ -671,8 +674,9 @@ class _HomePageState extends State<HomePage> {
 
               // ── Folders list ──
               if (_folders.isEmpty)
-                const Text('Список папок пуст',
-                    style: TextStyle(color: Colors.grey))
+                Text('Список папок пуст',
+                    style: TextStyle(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant))
               else
                 Container(
                   constraints: const BoxConstraints(maxHeight: 200),
@@ -731,8 +735,10 @@ class _HomePageState extends State<HomePage> {
                                 onPressed: () => _openFolder(entry),
                               ),
                         selected: isSelected,
-                        selectedTileColor:
-                            Colors.deepPurple.withValues(alpha: 0.1),
+                        selectedTileColor: Theme.of(context)
+                            .colorScheme
+                            .primary
+                            .withValues(alpha: 0.12),
                         onTap: () {
                           setState(() {
                             _selectedIndex = index;
@@ -752,7 +758,9 @@ class _HomePageState extends State<HomePage> {
                       ElevatedButton(
                         onPressed: _deleteSelected,
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.red,
+                          backgroundColor: Theme.of(context).colorScheme.error,
+                          foregroundColor:
+                              Theme.of(context).colorScheme.onError,
                         ),
                         child: const Text('Удалить выбранную'),
                       ),
