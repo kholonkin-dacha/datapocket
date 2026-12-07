@@ -1,3 +1,7 @@
+https://github.com/kholonkin-dacha/datapocket/releases/download/v.1.0/dataAudioPocket-v.1.0.apk
+**App language:** Russian only (English UI is not available yet).
+
+Sorry! I'm going to add English support, but it'll take a little more time. :)))
 # DataMusicPocket
 
 A simple, no-nonsense **backing-track player for musicians**. It plays your tracks with four large, hard-to-miss buttons, keeps a library synced from local & SMB/NAS folders, and automatically keeps the phone **quiet** (calls, notifications, alarm) while it is connected to Bluetooth speakers.
