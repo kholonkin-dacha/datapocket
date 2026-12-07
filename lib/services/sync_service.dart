@@ -53,6 +53,15 @@ class SyncService {
     return dir;
   }
 
+  /// Deletes the local mirror of [share] on [host] and all its files.
+  Future<void> deleteLocalRoot(String host, String share) async {
+    final docs = await getApplicationDocumentsDirectory();
+    final dir = Directory('${docs.path}/sync/$host/$share');
+    if (await dir.exists()) {
+      await dir.delete(recursive: true);
+    }
+  }
+
   /// Mirrors the share [share] on [host] into the local root.
   ///
   /// Files are downloaded only when missing or changed; local files that are

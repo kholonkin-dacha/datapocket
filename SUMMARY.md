@@ -53,8 +53,9 @@
 - **`STREAM_MUSIC` не трогается никогда** — треки играют громко и по Bluetooth.
 - Вибрация / режим звонка не меняются (звонок «чувствуется» даже при тихом звуке).
 
-### 6. Приём файлов из других приложений
-- Через системный «Поделиться» (`receive_sharing_intent`) файлы (из Gmail, Telegram и т.п.) сохраняются в выбранную локальную папку, с очисткой/dedupe имён.
+### 6. Приём файлов и ссылок из других приложений
+- Через системный «Поделиться» (`receive_sharing_intent`) **файлы** (из Gmail, Telegram и т.п.) сохраняются в выбранную локальную папку, с очисткой/dedupe имён.
+- **Ссылки** (например, «Поделиться ссылкой» из браузера): тип определяется по заголовкам ответа — если по ссылке **файл**, можно сохранить сам файл или ярлык; если **веб-страница**, сохраняется `.html`-ярлык (открывается в браузере по тапу).
 
 ### 7. Прочее
 - Экран не гаснет — `WakelockPlus`.
@@ -76,6 +77,7 @@
 | Пути файлов       | `path_provider`                                            |
 | Открытие файлов   | `open_filex`                                               |
 | «Поделиться»      | `receive_sharing_intent` (зафиксирован `1.8.1`)            |
+| HTTP (ссылки)     | `http` (проверка/скачивание расшаренных ссылок)            |
 | Разрешения        | `permission_handler`                                       |
 | Иконки            | `flutter_launcher_icons` (dev)                             |
 
@@ -95,7 +97,8 @@ lib/
     sync_service.dart          # Зеркалирование SMB-шары на телефон
     settings_repository.dart   # Папки/имя SMB в SharedPreferences
     permissions_service.dart   # Разрешения (сеть, подключение)
-    share_intent_service.dart  # Приём файлов из других приложений
+    share_intent_service.dart  # Приём файлов/ссылок (текст/URL) из других приложений
+    url_share_service.dart     # Проверка ссылки, скачивание файла, .html-ярлык
     music_volume_service.dart  # Громкость STREAM_MUSIC + VolumeAccumulator
     audio_player_service.dart  # just_audio + audio_session, один трек
   pages/
@@ -177,6 +180,7 @@ dart run flutter_launcher_icons
 - `test/network_path_test.dart` — парсинг `\\host\share`.
 - `test/network_scanner_test.dart` — вспомогательная логика сканера.
 - `test/audio_player_logic_test.dart` — `VolumeAccumulator` (±2%, кламп), `formatDuration`, распознавание аудио, сборка плейлиста.
+- `test/url_share_service_test.dart` — разбор URL, классификация (файл/страница/недоступно), имена из `Content-Disposition`/URL, ярлык-html.
 
 ---
 

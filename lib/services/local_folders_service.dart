@@ -28,6 +28,16 @@ class LocalFoldersService {
     return dir;
   }
 
+  /// Deletes the local folder [name] and all its files from disk.
+  Future<void> deleteFolder(String name) async {
+    final safe = sanitizeFolderName(name);
+    final root = await _foldersRoot();
+    final dir = Directory('${root.path}/$safe');
+    if (await dir.exists()) {
+      await dir.delete(recursive: true);
+    }
+  }
+
   /// Cleans [raw] into a safe, single folder/file name.
   ///
   /// Replaces path separators and characters that are invalid on common file

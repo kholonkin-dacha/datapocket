@@ -12,8 +12,14 @@ import '../services/permissions_service.dart';
 import '../services/settings_repository.dart';
 import '../services/share_intent_service.dart';
 import '../services/sync_service.dart';
+import '../services/url_share_service.dart';
+import '../utils/dir_usage.dart';
 import '../utils/network_path.dart';
 import 'folder_browser_page.dart';
+
+/// The choice made when saving a shared link.
+enum _LinkAction { saveFile, saveLink }
+
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -29,7 +35,9 @@ class _HomePageState extends State<HomePage> {
   final SyncService _syncService = SyncService();
   final LocalFoldersService _localFolders = LocalFoldersService();
   final ShareIntentService _shareIntent = ShareIntentService();
+  final UrlShareService _urlShare = UrlShareService();
   StreamSubscription<List<IncomingFile>>? _shareSub;
+  StreamSubscription<String>? _shareTextSub;
 
   /// Per-folder sync status, keyed by the folder entry string.
   final Map<String, String> _syncStatus = {};
@@ -66,12 +74,17 @@ class _HomePageState extends State<HomePage> {
       _onIncomingFiles,
       onError: (_) {},
     );
+    _shareTextSub = _shareIntent.textStream.listen(
+      _onIncomingText,
+      onError: (_) {},
+    );
     _handleInitialShare();
   }
 
   @override
   void dispose() {
     _shareSub?.cancel();
+    _shareTextSub?.cancel();
     WakelockPlus.disable();
     _folderController.dispose();
     _smbUserController.dispose();
@@ -284,13 +297,88 @@ class _HomePageState extends State<HomePage> {
     _folderController.clear();
   }
 
-  void _deleteSelected() {
-    if (_selectedIndex == null) return;
+  Future<void> _deleteSelected() async {
+    final index = _selectedIndex;
+    if (index == null) return;
+    final entry = _folders[index];
+    final network = isNetworkPath(entry);
+
+    // Resolve the directory holding the files and measure what will be freed.
+    Directory? dir;
+    try {
+      if (network) {
+        final parsed = parseNetworkPath(entry);
+        if (parsed != null) {
+          dir = await _syncService.localRoot(parsed.$1, parsed.$2);
+        }
+      } else {
+        dir = await _localFolders.ensureFolder(entry);
+      }
+    } catch (_) {
+      dir = null;
+    }
+    final usage =
+        dir == null ? const DirUsage(0, 0) : await measureDirUsage(dir);
+
+    if (!mounted) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Удалить папку «$entry»?'),
+        content: Text(
+          'Будет удалено: ${usage.files} файлов, ${formatBytes(usage.bytes)}.\n'
+          '${network ? 'Удаляются только скачанные копии на телефоне — на сервере (SMB) ничего не удаляется.\n' : ''}'
+          'Действие необратимо.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Отмена'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+            ),
+            child: const Text('Удалить навсегда'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    try {
+      if (network) {
+        final parsed = parseNetworkPath(entry);
+        if (parsed != null) {
+          await _syncService.deleteLocalRoot(parsed.$1, parsed.$2);
+        }
+      } else {
+        await _localFolders.deleteFolder(entry);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Не удалось удалить файлы: $e')),
+      );
+      return;
+    }
+
+    if (!mounted) return;
     setState(() {
-      _folders.removeAt(_selectedIndex!);
+      _folders.removeAt(index);
       _selectedIndex = null;
     });
     _saveFolders();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Папка «$entry» удалена'
+          '${usage.bytes > 0 ? ', освобождено ${formatBytes(usage.bytes)}' : ''}',
+        ),
+      ),
+    );
   }
 
   // ── Match folders with network shares ────────────────────
@@ -452,8 +540,12 @@ class _HomePageState extends State<HomePage> {
   Future<void> _handleInitialShare() async {
     try {
       final files = await _shareIntent.getInitial();
-      if (files.isEmpty) return;
-      await _onIncomingFiles(files);
+      if (files.isNotEmpty) {
+        await _onIncomingFiles(files);
+        return;
+      }
+      final text = await _shareIntent.getInitialText();
+      if (text != null) await _onIncomingText(text);
     } catch (_) {
       // No share, or the plugin is unavailable (e.g. in tests).
       return;
@@ -491,6 +583,176 @@ class _HomePageState extends State<HomePage> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Сохранено файлов: $saved в «$target»')),
     );
+  }
+
+  /// Handles a shared text/URL: offers to save the file (if there is one) or
+  /// the link itself into a chosen local folder.
+  Future<void> _onIncomingText(String text) async {
+    if (!mounted) return;
+    final url = UrlShareService.extractFirstUrl(text);
+    if (url == null) {
+      await _shareIntent.reset();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('В поделённом тексте нет ссылки')),
+      );
+      return;
+    }
+
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text('Проверяю ссылку…'),
+        duration: Duration(seconds: 15),
+      ),
+    );
+    final info = await _urlShare.inspect(url);
+    if (!mounted) return;
+    messenger.hideCurrentSnackBar();
+
+    final action = await _askLinkAction(info);
+    if (action == null) {
+      await _shareIntent.reset();
+      return;
+    }
+    if (!mounted) return;
+
+    final suggested = UrlShareService.suggestedFileName(
+      info,
+      asLink: action == _LinkAction.saveLink,
+    );
+    final fileName = await _askFileName(suggested);
+    if (fileName == null) {
+      await _shareIntent.reset();
+      return;
+    }
+    if (!mounted) return;
+
+    final target = await _pickLocalFolder();
+    if (target == null) {
+      await _shareIntent.reset();
+      return;
+    }
+
+    try {
+      final dir = await _localFolders.ensureFolder(target);
+      final File saved = action == _LinkAction.saveFile
+          ? await _urlShare.downloadFile(info, dir, desiredName: fileName)
+          : await _urlShare.saveLink(info, dir, desiredName: fileName);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Сохранено: ${_fileNameOf(saved.path)} в «$target»'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Не удалось сохранить: $e')),
+      );
+    } finally {
+      await _shareIntent.reset();
+    }
+  }
+
+  /// Asks what to save for an inspected link. Returns null when cancelled.
+  Future<_LinkAction?> _askLinkAction(SharedLinkInfo info) {
+    return showDialog<_LinkAction>(
+      context: context,
+      builder: (ctx) {
+        final actions = <Widget>[];
+        late final String message;
+
+        void add(String label, _LinkAction action, {bool primary = false}) {
+          actions.add(
+            primary
+                ? ElevatedButton(
+                    onPressed: () => Navigator.pop(ctx, action),
+                    child: Text(label),
+                  )
+                : TextButton(
+                    onPressed: () => Navigator.pop(ctx, action),
+                    child: Text(label),
+                  ),
+          );
+        }
+
+        if (info.kind == SharedLinkKind.file) {
+          final name = info.fileName ??
+              UrlShareService.fileNameFromUri(info.uri) ??
+              info.uri.host;
+          message = 'Найден файл: $name\n\nЧто сохранить?';
+          add('Сохранить ссылку', _LinkAction.saveLink);
+          add('Сохранить файл', _LinkAction.saveFile, primary: true);
+        } else if (info.kind == SharedLinkKind.page) {
+          message = 'По ссылке открывается веб-страница, а не файл.\n'
+              'Можно сохранить только ссылку.';
+          add('Сохранить ссылку', _LinkAction.saveLink, primary: true);
+        } else if (info.kind == SharedLinkKind.unavailable) {
+          message = 'Не удалось получить файл (нужен вход или ошибка).\n'
+              'Сохранить только ссылку?';
+          add('Сохранить ссылку', _LinkAction.saveLink, primary: true);
+        } else {
+          message = 'Не удалось точно определить, что лежит по ссылке.';
+          add('Сохранить ссылку', _LinkAction.saveLink);
+          add('Попробовать скачать файл', _LinkAction.saveFile, primary: true);
+        }
+
+        actions.add(
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Отмена'),
+          ),
+        );
+
+        return AlertDialog(
+          title: const Text('Поделились ссылкой'),
+          content: Text(message),
+          actions: actions,
+        );
+      },
+    );
+  }
+
+  /// Prompts for a file name, prefilled with [suggested]. Null when cancelled.
+  Future<String?> _askFileName(String suggested) async {
+    final controller = TextEditingController(text: suggested);
+    try {
+      final raw = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Сохранить как'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            decoration: const InputDecoration(
+              border: OutlineInputBorder(),
+              labelText: 'Имя файла',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Отмена'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, controller.text),
+              child: const Text('Сохранить'),
+            ),
+          ],
+        ),
+      );
+      final trimmed = (raw ?? '').trim();
+      return trimmed.isEmpty ? null : trimmed;
+    } finally {
+      controller.dispose();
+    }
+  }
+
+  /// The file name component of [path].
+  String _fileNameOf(String path) {
+    final slash = path.lastIndexOf(RegExp(r'[/\\]'));
+    return slash < 0 ? path : path.substring(slash + 1);
   }
 
   /// Asks the user to choose (or create) a local folder. Returns its name.
@@ -762,7 +1024,7 @@ class _HomePageState extends State<HomePage> {
                           foregroundColor:
                               Theme.of(context).colorScheme.onError,
                         ),
-                        child: const Text('Удалить выбранную'),
+                        child: const Text('Удалить папку'),
                       ),
                     ],
                   ),

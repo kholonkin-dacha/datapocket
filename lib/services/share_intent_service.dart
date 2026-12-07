@@ -11,16 +11,27 @@ class IncomingFile {
   const IncomingFile({required this.path, required this.name, this.mimeType});
 }
 
-/// Wraps `receive_sharing_intent` and exposes only the incoming files
-/// (text/url shares are ignored).
+/// Wraps `receive_sharing_intent` and exposes incoming files and shared
+/// text/URLs separately.
 class ShareIntentService {
-  /// Incoming shares while the app is running.
+  /// Incoming file shares while the app is running.
   Stream<List<IncomingFile>> get stream =>
       ReceiveSharingIntent.instance.getMediaStream().map(_toFiles);
 
-  /// The share(s) that launched the app, if any.
+  /// Incoming shared text/URL values while the app is running (non-empty only).
+  Stream<String> get textStream => ReceiveSharingIntent.instance
+      .getMediaStream()
+      .map(_firstText)
+      .where((text) => text != null && text.isNotEmpty)
+      .cast<String>();
+
+  /// The file share(s) that launched the app, if any.
   Future<List<IncomingFile>> getInitial() async =>
       _toFiles(await ReceiveSharingIntent.instance.getInitialMedia());
+
+  /// The text/URL share that launched the app, if any.
+  Future<String?> getInitialText() async =>
+      _firstText(await ReceiveSharingIntent.instance.getInitialMedia());
 
   /// Marks the current share as consumed so it is not handled again.
   Future<void> reset() async {
@@ -46,5 +57,16 @@ class ShareIntentService {
     final slash = path.lastIndexOf(RegExp(r'[/\\]'));
     final name = slash < 0 ? path : path.substring(slash + 1);
     return name.isEmpty ? 'shared_file' : name;
+  }
+
+  /// The first shared text/URL value among [files], if any.
+  String? _firstText(List<SharedMediaFile> files) {
+    for (final file in files) {
+      if (file.type == SharedMediaType.text || file.type == SharedMediaType.url) {
+        final value = file.path.trim();
+        if (value.isNotEmpty) return value;
+      }
+    }
+    return null;
   }
 }
