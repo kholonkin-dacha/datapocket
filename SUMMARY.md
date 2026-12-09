@@ -1,8 +1,8 @@
-# DataMusicPocket — описание приложения
+# Setlist Player — описание приложения
 
 > Плеер бэкинг-треков для музыкантов. Позволяет держать треки в локальных и сетевых (SMB) папках, синхронизировать их на телефон, вручную воспроизводить с крупными кнопками и автоматически убирать «лишние» звуки телефона, когда он подключён к Bluetooth-колонкам.
 >
-> Внутреннее имя проекта/пакета: `datapocket`. Отображаемое имя: **DataMusicPocket**. Пакет Android: `com.example.datapocket`.
+> Внутреннее имя Dart-пакета: `datapocket`. Отображаемое имя: **Setlist Player**. Пакет Android: `io.github.kholonkin_dacha.setlistplayer`.
 
 ---
 
@@ -57,8 +57,15 @@
 - Через системный «Поделиться» (`receive_sharing_intent`) **файлы** (из Gmail, Telegram и т.п.) сохраняются в выбранную локальную папку, с очисткой/dedupe имён.
 - **Ссылки** (например, «Поделиться ссылкой» из браузера): тип определяется по заголовкам ответа — если по ссылке **файл**, можно сохранить сам файл или ярлык; если **веб-страница**, сохраняется `.html`-ярлык (открывается в браузере по тапу).
 
-### 7. Прочее
+### 7. Языки интерфейса (русский / английский)
+- Весь UI переведён на два языка: **русский** и **английский**; словарь строк живёт в одном месте — `lib/l10n/app_strings.dart`.
+- Переключатель — две кнопки **RU / EN** в правом верхнем углу (в цветовой гамме AppBar) на всех экранах: главный, браузер папок, плеер (`lib/widgets/language_toggle.dart`).
+- Выбор запоминается в `SharedPreferences` (ключ `app_language`). Пока выбора нет, язык берётся из локали устройства: русская локаль → русский, любая другая → английский.
+- Тексты статусов (сканирование, синхронизация, IP) хранятся как билдеры `String Function(AppStrings)`, поэтому уже показанный статус перерисовывается при смене языка.
+
+### 8. Прочее
 - Экран не гаснет — `WakelockPlus`.
+- Рабочие зоны главного экрана (список папок и найденные устройства) оформлены карточками с рамкой, заголовком и счётчиком; внутри — прокрутка, ползунок которой появляется только когда содержимое не помещается. У самой страницы тоже есть индикатор прокрутки.
 - Тема — яркая Material 3 (бирюзово-зелёная, `DynamicSchemeVariant.vibrant`).
 - Иконка приложения генерируется из `assets/icon/icon.png` (legacy-набор, без adaptive — чтобы не обрезалась фоновая графика).
 
@@ -87,7 +94,13 @@
 
 ```
 lib/
-  main.dart                    # Тема (vibrant teal), запуск приложения
+  main.dart                    # Тема (vibrant teal), запуск, AppLanguageScope
+  l10n/
+    app_language.dart          # enum AppLanguage (ru/en) + разбор кода/локали
+    app_strings.dart           # все строки UI на двух языках (единицы размеров)
+    app_language_scope.dart    # AppLanguageController + InheritedNotifier, context.strings
+  widgets/
+    language_toggle.dart       # кнопки RU / EN в AppBar
   models/
     network_device.dart        # Сетевое устройство + шары
     audio_track.dart           # Трек плейлиста (path + title)
@@ -95,7 +108,7 @@ lib/
     local_folders_service.dart # Локальные папки <docs>/folders
     network_scanner.dart       # Сканирование подсети, список шар
     sync_service.dart          # Зеркалирование SMB-шары на телефон
-    settings_repository.dart   # Папки/имя SMB в SharedPreferences
+    settings_repository.dart   # Папки/имя SMB/язык в SharedPreferences
     permissions_service.dart   # Разрешения (сеть, подключение)
     share_intent_service.dart  # Приём файлов/ссылок (текст/URL) из других приложений
     url_share_service.dart     # Проверка ссылки, скачивание файла, .html-ярлык
@@ -141,7 +154,23 @@ flutter build apk --release     # финальный release APK
 dart run flutter_launcher_icons
 ```
 
-> Подпись release по умолчанию — **debug-ключом** (как в шаблоне Flutter): APK ставится через «установить из файла»/`adb install`, но для Google Play нужен собственный release-keystore.
+### Подпись release
+
+Release подписывается ключом проекта из `android/key.properties` (файл **не коммитится**):
+
+```
+storeFile=upload-keystore.jks     # лежит в android/app/upload-keystore.jks
+storePassword=<пароль>
+keyAlias=upload
+keyPassword=<пароль>
+```
+
+- Сам ключ: `android/app/upload-keystore.jks` (PKCS12, RSA 2048, срок 10000 дней). Его и пароли нужно **сохранить в надёжном месте**: без них обновить приложение (тем же `applicationId`) невозможно.
+- Если `key.properties` отсутствует (клонированный репозиторий, CI без секретов), `android/app/build.gradle.kts` автоматически откатывается на debug-ключ — сборка не падает.
+- `.gitignore` исключает `key.properties`, `*.jks`, `*.keystore` и папку `dist/`.
+- Готовый APK удобно складывать в `dist/` (например `dist/SetlistPlayer-1.0.0-release.apk`) — это «витрина» для ручной установки/Releases.
+
+> Debug- и profile-сборки Flutter помечаются в манифесте `android:testOnly="true"`, поэтому `adb install` для них требует флаг `-t`. **Release** этой метки не имеет — ставится обычным `adb install` или вручную с телефона.
 
 ---
 
@@ -196,7 +225,7 @@ dart run flutter_launcher_icons
 
 ## Кратко
 
-**DataMusicPocket** — это «карманный» плеер бэкинг-треков, который:
+**Setlist Player** — это «карманный» плеер сет-листа/бэкинг-треков, который:
 1. хранит треки в локальных и сетевых (SMB) папках и умеет синхронизировать шары на телефон;
 2. играет треки с крупными, понятными кнопками (переключение / play-pause-stop / громкость ±2% во время игры), без автоперехода;
 3. держит телефон тихим (звонки/уведомления/будильник), пока играет через Bluetooth-колонки, не трогая сами треки и вибрацию;

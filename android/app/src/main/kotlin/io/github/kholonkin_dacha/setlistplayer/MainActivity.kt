@@ -1,4 +1,4 @@
-package com.example.datapocket
+package io.github.kholonkin_dacha.setlistplayer
 
 import android.content.Context
 import android.media.AudioDeviceCallback

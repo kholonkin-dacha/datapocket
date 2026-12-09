@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
 
+import '../l10n/app_language_scope.dart';
 import '../models/audio_track.dart';
 import '../services/audio_player_service.dart';
 import '../services/music_volume_service.dart';
 import '../utils/audio_files.dart';
+import '../widgets/language_toggle.dart';
 
 /// The three user-facing player states that drive the button functions.
 enum PlayerUiState { stopped, playing, paused }
@@ -108,7 +110,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Не удалось открыть трек: $e')),
+        SnackBar(content: Text(context.strings.trackOpenFailed(e))),
       );
     }
   }
@@ -175,8 +177,9 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
   }
 
   Future<void> _changeVolume({required bool increase}) async {
-    final value =
-        increase ? await _volume.increase() : await _volume.decrease();
+    final value = increase
+        ? await _volume.increase()
+        : await _volume.decrease();
     if (!mounted) return;
     setState(() {
       _volumePercent = value;
@@ -239,13 +242,15 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
 
   @override
   Widget build(BuildContext context) {
+    final s = context.strings;
     final isPlaying = _state == PlayerUiState.playing;
     final canPrevious = _index > 0;
     final canNext = _index < widget.tracks.length - 1;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Плеер'),
+        title: Text(s.playerTitle),
+        actions: const [LanguageToggle()],
       ),
       body: SafeArea(
         child: Padding(
@@ -256,7 +261,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
               const SizedBox(height: 8),
               if (isPlaying)
                 Text(
-                  'Громкость: $_volumePercent%',
+                  s.volumeLabel(_volumePercent),
                   style: TextStyle(
                     fontSize: 14,
                     color: Theme.of(context).colorScheme.primary,
@@ -264,12 +269,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
                 ),
               const SizedBox(height: 12),
               Expanded(
-                child: _buildControls(
-                  context,
-                  isPlaying,
-                  canPrevious,
-                  canNext,
-                ),
+                child: _buildControls(context, isPlaying, canPrevious, canNext),
               ),
             ],
           ),
@@ -322,13 +322,14 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
     bool canNext,
   ) {
     final theme = Theme.of(context);
+    final s = context.strings;
 
     return Column(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
         _PlayerButton(
           icon: isPlaying ? Icons.volume_up : Icons.skip_previous,
-          label: isPlaying ? 'Громкость +' : 'Предыдущий',
+          label: isPlaying ? s.volumeUp : s.previousTrack,
           color: theme.colorScheme.secondaryContainer,
           onPressed: isPlaying || canPrevious ? _onButtonA : null,
         ),
@@ -337,7 +338,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
             Expanded(
               child: _PlayerButton(
                 icon: isPlaying ? Icons.pause : Icons.play_arrow,
-                label: isPlaying ? 'Пауза' : 'Играть',
+                label: isPlaying ? s.pause : s.play,
                 color: theme.colorScheme.primaryContainer,
                 onPressed: _onButtonB,
               ),
@@ -346,7 +347,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
             Expanded(
               child: _PlayerButton(
                 icon: Icons.stop,
-                label: 'Стоп',
+                label: s.stop,
                 color: theme.colorScheme.errorContainer,
                 onPressed: _onButtonC,
               ),
@@ -355,7 +356,7 @@ class _AudioPlayerPageState extends State<AudioPlayerPage>
         ),
         _PlayerButton(
           icon: isPlaying ? Icons.volume_down : Icons.skip_next,
-          label: isPlaying ? 'Громкость −' : 'Следующий',
+          label: isPlaying ? s.volumeDown : s.nextTrack,
           color: theme.colorScheme.secondaryContainer,
           onPressed: isPlaying || canNext ? _onButtonD : null,
         ),
@@ -425,6 +426,3 @@ class _PlayerButton extends StatelessWidget {
     );
   }
 }
-
-
-

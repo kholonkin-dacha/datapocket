@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 class SettingsRepository {
   static const String _foldersKey = 'folder_list';
   static const String _smbUserKey = 'smb_user';
+  static const String _languageKey = 'app_language';
 
   /// Key used by older versions to store the SMB password in plain text. It is
   /// only referenced to wipe any value left on the device; passwords are no
@@ -41,5 +42,20 @@ class SettingsRepository {
   Future<void> saveSmbUser(String user) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_smbUserKey, user);
+  }
+
+  /// Loads the saved interface language code (`'ru'` / `'en'`).
+  ///
+  /// Returns `null` when the user has not chosen a language yet, so the caller
+  /// can fall back to the device language.
+  Future<String?> loadLanguageCode() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_languageKey);
+  }
+
+  /// Saves the chosen interface language code (`'ru'` / `'en'`).
+  Future<void> saveLanguageCode(String code) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_languageKey, code);
   }
 }

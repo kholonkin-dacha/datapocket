@@ -44,5 +44,13 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
+# Release signing secrets: never commit these
+/android/key.properties
+*.jks
+*.keystore
+
+# Ready-to-share APKs built locally
+/dist/
+
 # Widget Preview related
 .widget_preview/

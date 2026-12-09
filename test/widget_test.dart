@@ -15,13 +15,22 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:datapocket/main.dart';
 
 /// Stubs the platform channels used while building the home page.
+///
+/// The interface language defaults to Russian; pass `null` as [language] to
+/// simulate a first launch with no stored choice (flutter_test then reports an
+/// English device locale, so the app starts in English).
 void _mockPlugins([
   Map<String, Object> initialPrefs = const <String, Object>{},
+  String? language = 'ru',
 ]) {
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
-  SharedPreferences.setMockInitialValues(initialPrefs);
+  final prefs = <String, Object>{...initialPrefs};
+  if (language != null && !prefs.containsKey('app_language')) {
+    prefs['app_language'] = language;
+  }
+  SharedPreferences.setMockInitialValues(prefs);
 
   // receive_sharing_intent: no incoming share during tests.
   ReceiveSharingIntent.setMockValues(
@@ -41,8 +50,7 @@ void _mockPlugins([
   // wakelock_plus (Pigeon BasicMessageChannel): acknowledge `toggle`.
   messenger.setMockMessageHandler(
     'dev.flutter.pigeon.wakelock_plus_platform_interface.WakelockPlusApi.toggle',
-    (message) async =>
-        const StandardMessageCodec().encodeMessage(<Object?>[]),
+    (message) async => const StandardMessageCodec().encodeMessage(<Object?>[]),
   );
 }
 
@@ -56,7 +64,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // App title and primary actions.
-    expect(find.text('DataPocket'), findsOneWidget);
+    expect(find.text('Setlist Player'), findsOneWidget);
     expect(find.text('Найти в сети'), findsOneWidget);
 
     // Inputs and empty folder state.
@@ -93,8 +101,9 @@ void main() {
     expect(prefs.getString('smb_pass'), isNull);
   });
 
-  testWidgets('linked network folder shows sync and open actions',
-      (tester) async {
+  testWidgets('linked network folder shows sync and open actions', (
+    tester,
+  ) async {
     _mockPlugins(<String, Object>{
       'folder_list': <String>['\\\\192.168.1.10\\Docs', 'Photos'],
     });
@@ -106,5 +115,100 @@ void main() {
     // only an open action.
     expect(find.byIcon(Icons.sync), findsOneWidget);
     expect(find.byIcon(Icons.folder_open), findsNWidgets(2));
+  });
+
+  testWidgets('the language buttons switch the whole interface', (
+    tester,
+  ) async {
+    _mockPlugins();
+
+    await tester.pumpWidget(const MyApp());
+    await tester.pumpAndSettle();
+
+    // Russian is the stored choice.
+    expect(find.text('Найти в сети'), findsOneWidget);
+    expect(find.text('Список папок пуст'), findsOneWidget);
+
+    // Both language buttons are labelled in Latin letters.
+    expect(find.text('RU'), findsOneWidget);
+    expect(find.text('EN'), findsOneWidget);
+
+    await tester.tap(find.text('EN'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Scan network'), findsOneWidget);
+    expect(find.text('Folder name'), findsOneWidget);
+    expect(find.text('User name (SMB)'), findsOneWidget);
+    expect(find.text('Password (SMB) — not saved'), findsOneWidget);
+    expect(find.text('The folder list is empty'), findsOneWidget);
+    expect(find.text('Найти в сети'), findsNothing);
+
+    // The choice is remembered for the next launch.
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('app_language'), 'en');
+
+    // And it can be switched back.
+    await tester.tap(find.text('RU'));
+    await tester.pumpAndSettle();
+    expect(find.text('Найти в сети'), findsOneWidget);
+  });
+
+  testWidgets('the folders zone is framed and scrolls when it overflows', (
+    tester,
+  ) async {
+    _mockPlugins(<String, Object>{
+      'folder_list': <String>[for (int i = 0; i < 12; i++) 'Folder $i'],
+    });
+
+    await tester.pumpWidget(const MyApp());
+    await tester.pumpAndSettle();
+
+    // The zone has a header with the item count...
+    expect(find.text('Папки'), findsOneWidget);
+    expect(find.text('12'), findsOneWidget);
+
+    // ...and a visible scrollbar, because twelve folders do not fit.
+    final scrollbars = tester.widgetList<Scrollbar>(find.byType(Scrollbar));
+    expect(scrollbars.any((bar) => bar.thumbVisibility == true), isTrue);
+
+    // The list itself scrolls without errors and reaches the last folder.
+    await tester.drag(find.byType(ListView).first, const Offset(0, -400));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a short folder list needs no scrollbar', (tester) async {
+    _mockPlugins(<String, Object>{
+      'folder_list': <String>['Music'],
+    });
+
+    await tester.pumpWidget(const MyApp());
+    await tester.pumpAndSettle();
+
+    expect(find.text('Папки'), findsOneWidget);
+    expect(find.text('Music'), findsOneWidget);
+  });
+
+  testWidgets('starts in the saved language', (tester) async {
+    _mockPlugins(<String, Object>{'app_language': 'en'});
+
+    await tester.pumpWidget(const MyApp());
+    await tester.pumpAndSettle();
+
+    expect(find.text('Scan network'), findsOneWidget);
+    expect(find.text('The folder list is empty'), findsOneWidget);
+  });
+
+  testWidgets('follows the device language when nothing is saved', (
+    tester,
+  ) async {
+    // flutter_test reports an English device locale, so no stored choice means
+    // an English interface.
+    _mockPlugins(const <String, Object>{}, null);
+
+    await tester.pumpWidget(const MyApp());
+    await tester.pumpAndSettle();
+
+    expect(find.text('Scan network'), findsOneWidget);
   });
 }

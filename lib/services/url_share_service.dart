@@ -145,8 +145,9 @@ class UrlShareService {
     Directory dir, {
     String? desiredName,
   }) async {
-    final response =
-        await _client.send(_request('GET', info.uri)).timeout(_timeout);
+    final response = await _client
+        .send(_request('GET', info.uri))
+        .timeout(_timeout);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       await _abort(response);
       throw HttpException('HTTP ${response.statusCode}', uri: info.uri);
@@ -181,11 +182,13 @@ class UrlShareService {
 
   /// Writes a small `.html` shortcut to [info]'s URL into [dir].
   ///
-  /// When [desiredName] is given it overrides the detected name.
+  /// When [desiredName] is given it overrides the detected name; [htmlTitle]
+  /// sets the title of the generated page (localised by the caller).
   Future<File> saveLink(
     SharedLinkInfo info,
     Directory dir, {
     String? desiredName,
+    String htmlTitle = 'Ссылка',
   }) async {
     final override = (desiredName ?? '').trim();
     final String base;
@@ -204,14 +207,18 @@ class UrlShareService {
       LocalFoldersService.sanitizeFolderName(base),
     );
     final file = File('${dir.path}/$name');
-    await file.writeAsString(linkShortcutHtml(info.uri.toString()));
+    await file.writeAsString(
+      linkShortcutHtml(info.uri.toString(), title: htmlTitle),
+    );
     return file;
   }
 
   // ── Pure helpers (testable) ──────────────────────────────
 
-  static final RegExp _urlPattern =
-      RegExp(r'https?://\S+', caseSensitive: false);
+  static final RegExp _urlPattern = RegExp(
+    r'https?://\S+',
+    caseSensitive: false,
+  );
 
   /// Extracts the first `http(s)://` URL from arbitrary shared [text].
   static String? extractFirstUrl(String text) {
@@ -334,8 +341,10 @@ class UrlShareService {
     if (header == null || header.isEmpty) return null;
 
     // RFC 5987: filename*=UTF-8''name
-    final star = RegExp(r"filename\*\s*=\s*([^;]+)", caseSensitive: false)
-        .firstMatch(header);
+    final star = RegExp(
+      r"filename\*\s*=\s*([^;]+)",
+      caseSensitive: false,
+    ).firstMatch(header);
     if (star != null) {
       final value = star.group(1)!.trim();
       final encoded = value.split("''");
@@ -350,8 +359,10 @@ class UrlShareService {
       }
     }
 
-    final plain = RegExp(r'filename\s*=\s*"?([^";]+)"?', caseSensitive: false)
-        .firstMatch(header);
+    final plain = RegExp(
+      r'filename\s*=\s*"?([^";]+)"?',
+      caseSensitive: false,
+    ).firstMatch(header);
     return plain?.group(1)?.trim();
   }
 
@@ -374,7 +385,9 @@ class UrlShareService {
       return '${LocalFoldersService.sanitizeFolderName(stem)}.html';
     }
     final base =
-        info.fileName ?? fileNameFromUri(info.uri) ?? _fallbackName(info.contentType);
+        info.fileName ??
+        fileNameFromUri(info.uri) ??
+        _fallbackName(info.contentType);
     return LocalFoldersService.sanitizeFolderName(
       _withExtension(base, info.contentType),
     );
@@ -412,15 +425,18 @@ class UrlShareService {
   }
 
   /// HTML for a small shortcut that redirects to [url] when opened.
-  static String linkShortcutHtml(String url) {
+  ///
+  /// [title] is the page title, so the caller can localise it.
+  static String linkShortcutHtml(String url, {String title = 'Ссылка'}) {
     final escaped = const HtmlEscape(HtmlEscapeMode.attribute).convert(url);
     final text = const HtmlEscape(HtmlEscapeMode.element).convert(url);
+    final pageTitle = const HtmlEscape(HtmlEscapeMode.element).convert(title);
     return '<!DOCTYPE html>\n'
         '<html>\n'
         '<head>\n'
         '<meta charset="utf-8">\n'
         '<meta http-equiv="refresh" content="0; url=$escaped">\n'
-        '<title>Ссылка</title>\n'
+        '<title>$pageTitle</title>\n'
         '</head>\n'
         '<body>\n'
         '<p><a href="$escaped">$text</a></p>\n'
@@ -437,7 +453,8 @@ class UrlShareService {
   static String _fallbackName(String? contentType) {
     final now = DateTime.now();
     String two(int value) => value.toString().padLeft(2, '0');
-    final base = 'download_'
+    final base =
+        'download_'
         '${now.year}${two(now.month)}${two(now.day)}_'
         '${two(now.hour)}${two(now.minute)}${two(now.second)}';
     final ext = extensionForContentType(contentType);
@@ -452,6 +469,3 @@ class UrlShareService {
     }
   }
 }
-
-
-

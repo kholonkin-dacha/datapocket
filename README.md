@@ -1,10 +1,6 @@
-https://github.com/kholonkin-dacha/datapocket/releases/download/v.1.0/dataAudioPocket-v.1.0.apk
-**App language:** Russian only (English UI is not available yet).
+# Setlist Player
 
-Sorry! I'm going to add English support, but it'll take a little more time. :)))
-# DataMusicPocket
-
-A simple, no-nonsense **backing-track player for musicians**. It plays your tracks with four large, hard-to-miss buttons, keeps a library synced from local & SMB/NAS folders, and automatically keeps the phone **quiet** (calls, notifications, alarm) while it is connected to Bluetooth speakers.
+A no-nonsense **setlist player for working musicians**: your backing tracks, four large hard-to-miss buttons, a library synced from local & SMB/NAS folders, and a phone that automatically stays **quiet** (calls, notifications, alarm) while it is connected to Bluetooth speakers.
 
 > Technical / architecture docs: [SUMMARY.md](SUMMARY.md).
 
@@ -19,6 +15,7 @@ A simple, no-nonsense **backing-track player for musicians**. It plays your trac
 - **File browser** — open audio in the built-in player, other files in the system viewer; rename/delete files.
 - **Share in** — receive files from other apps, and save a shared link either by downloading the file (when the link points to one) or by saving a small `.html` shortcut.
 - **Screen stays awake** — useful on stage.
+- **Russian / English interface** — switched with a RU / EN pair in the top bar; the choice is remembered.
 
 ## Player buttons
 
@@ -39,11 +36,11 @@ When a track ends, playback **stops** and rewinds to the start — the next trac
 
 ## Install
 
-1. Download `app-release.apk` from the **Releases** page.
+1. Download `SetlistPlayer-<version>-release.apk` from the **Releases** page.
 2. Allow installation from unknown sources when prompted.
 3. On first launch, allow **local network** access so the app can scan for SMB shares.
 
-> The current APK is signed with a debug key (fine for sideloading/testing); it is **not** suitable for Google Play.
+> The release APK is signed with the project's own key (`android/key.properties`, not committed). Keep `android/app/upload-keystore.jks` and its passwords backed up — updates must be signed with the same key.
 
 ## How to use
 
@@ -52,7 +49,7 @@ When a track ends, playback **stops** and rewinds to the start — the next trac
 3. **Play** — use the four buttons. While playing, the up/down buttons control volume ±2%.
 4. The phone goes quiet automatically when a Bluetooth speaker is connected and the app is open.
 
-You can also **share** a file or a link to DataMusicPocket from another app to save it into a chosen folder.
+You can also **share** a file or a link to Setlist Player from another app to save it into a chosen folder.
 
 ## Quiet mode (volume behaviour)
 
@@ -85,6 +82,17 @@ flutter test                 # tests
 flutter build apk --release  # -> build/app/outputs/flutter-apk/app-release.apk
 ```
 
+Release signing is read from `android/key.properties` (kept out of git):
+
+```
+storeFile=upload-keystore.jks     # android/app/upload-keystore.jks
+storePassword=...
+keyAlias=upload
+keyPassword=...
+```
+
+Without that file the release build falls back to the debug key, so the project still builds for anyone who clones it. Application id: `io.github.kholonkin_dacha.setlistplayer`.
+
 Regenerate the launcher icon (legacy set from `assets/icon/icon.png`):
 
 ```bash
@@ -104,5 +112,5 @@ Not specified yet. Add a `LICENSE` file (e.g. MIT) if you plan to distribute the
 
 ## Кратко по-русски
 
-**DataMusicPocket** — простой плеер бэкинг-треков для музыкантов: четыре крупные кнопки, библиотека из локальных и SMB/NAS-папок с синхронизацией, автоматическое «затихание» телефона (звонок/уведомления/будильник) при подключении к Bluetooth-колонке и незатухающий экран. Воспроизведение только ручное, без автоперехода; при уходе в фон — пауза. Установка: скачать `app-release.apk` из Releases. Полное техническое описание — в [SUMMARY.md](SUMMARY.md).
+**Setlist Player** — простой плеер сет-листа/бэкинг-треков для музыкантов: четыре крупные кнопки, библиотека из локальных и SMB/NAS-папок с синхронизацией, автоматическое «затихание» телефона (звонок/уведомления/будильник) при подключении к Bluetooth-колонке и незатухающий экран. Воспроизведение только ручное, без автоперехода; при уходе в фон — пауза. Установка: скачать `SetlistPlayer-1.0.0-release.apk` из Releases. Полное техническое описание — в [SUMMARY.md](SUMMARY.md).
 
